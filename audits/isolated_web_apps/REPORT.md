@@ -46,3 +46,20 @@ en chrome://flags en un dispositivo gestionado). **A verificar**: que no aparezc
    entre IWA y contenido embebido. Una fuga cross-origin se paga bien.
 3. **`isolated-app://` y el throttle de navegación** (`isolated_web_app_throttle.cc`): navegaciones desde
    contenido web normal hacia orígenes IWA, o abuso de proxy mode.
+
+## Navegación hacia orígenes IWA (`isolated-app://`): descartado
+
+Hipótesis: el throttle de `chrome/` (`isolated_web_app_throttle.cc`) solo autoriza en `WillStartRequest` y no
+sobrescribe `WillRedirectRequest`. Además, `content::IsSafeRedirectTarget` no incluye `isolated-app` entre los
+esquemas inseguros. Por tanto, un redirect 302 desde `https://evil` hacia `isolated-app://<id>/` pasaría ambas capas.
+
+Resultado: **bloqueado** por un segundo throttle en `content/browser/renderer_host/isolated_web_app_throttle.cc`:
+- `WillRedirectRequest` recalcula `dest_origin_` y llama a `MaybeThrottleNavigationTransition`.
+- Un WebContents que no es IWA y navega a un destino que requiere aislamiento de aplicación → `BLOCK_REQUEST`.
+- `WillProcessResponse` vuelve a comprobar con la `SiteInstance` asignada (`BLOCK_RESPONSE`).
+- Dentro de un WebContents IWA, `kBlockCrossIwaMainFrameNavigations` (ENABLED_BY_DEFAULT) bloquea las
+  navegaciones del marco principal iniciadas desde marcos que no son de la app.
+- En iframes, solo se acepta una navegación iniciada por la app cuando `GetRedirectChain().size() == 1`, así que
+  un redirect no hereda la confianza de quien la inició.
+
+Conclusión: la defensa en profundidad está bien diseñada y no hay bypass.
