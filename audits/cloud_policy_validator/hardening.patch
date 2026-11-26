@@ -1,0 +1,40 @@
+Propuesta de parche (ilustrativo, no compilado) para cloud_policy_validator.cc
+
+--- a/components/policy/core/common/cloud/cloud_policy_validator.cc
++++ b/components/policy/core/common/cloud/cloud_policy_validator.cc
+@@ CloudPolicyValidatorBase::GetValidationResult() const {
+   result->status = status_;
+   result->value_validation_issues = value_validation_issues_;
+-  result->policy_token = policy_data_->policy_token();
++  if (policy_data_) {  // H6: no asumir que RunValidation() ya se ejecutó.
++    result->policy_token = policy_data_->policy_token();
++  }
+   result->policy_data_signature = policy_->policy_data_signature();
+@@ bool CloudPolicyValidatorBase::CheckPublicKeyVerificationData(
+-  if (public_key_data.domain() != ExtractDomainFromPolicy()) {
++  const std::string policy_domain = ExtractDomainFromPolicy();
++  // H2: un dominio vacío nunca es una vinculación válida.
++  if (policy_domain.empty() || public_key_data.domain() != policy_domain) {
+     LOG_POLICY(ERROR, POLICY_FETCHING)
+@@
++  // H3: si el llamador fijó owning_domain_, exigir coherencia.
++  if (!owning_domain_.empty() &&
++      gaia::CanonicalizeDomain(owning_domain_) != policy_domain) {
++    return false;
++  }
+   return true;
+@@ bool IsDomainBlockedFromPolicyCache(const std::string& domain) {
+-  return std::ranges::contains(kPolicyCacheBlockedDomains,
+-                               base::ToLowerASCII(domain));
++  // H4: normalizar (minúsculas, espacios, punto final) antes de comparar.
++  std::string d = gaia::CanonicalizeDomain(
++      std::string(base::TrimWhitespaceASCII(domain, base::TRIM_ALL)));
++  if (!d.empty() && d.back() == '.') d.pop_back();
++  return std::ranges::contains(kPolicyCacheBlockedDomains, d);
+@@ CloudPolicyValidatorBase::CheckUser() {
+-  if (!policy_data_->has_username() && !policy_data_->has_gaia_id()) {
++  // H5: presencia con valor vacío equivale a ausencia.
++  if (policy_data_->username().empty() && policy_data_->gaia_id().empty()) {
+@@ void CloudPolicyValidatorBase::ValidateSignature(const std::string& key) {
+-  DCHECK(key_.empty() || key_ == key);
++  CHECK(key_.empty() || key_ == key);  // H6: también en release.
